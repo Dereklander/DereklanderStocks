@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Dereklander Stock: the play-money stock of the stream. Price graph, leaderboards and latest trades.">
+<title>Dereklander Stock</title>
+<link rel="stylesheet" href="stocks.css">
+</head>
+<body>
+<main>
+  <div class="tick" aria-live="polite"><span class="tname" id="t-name">DRKL</span><span id="t-price">—</span><span id="t-change">—</span><span id="t-spark"></span><span class="tops" id="t-tops"></span></div>
+  <div class="full">
+    <header>
+      <div><div class="name" id="name">Dereklander Stock</div><div class="price" id="price">—</div><div class="change" id="change">—</div><div class="sub" id="sub">Loading…</div></div>
+      <div class="ranges" role="group" aria-label="Graph range"><button data-days="1">1D</button><button data-days="7">1W</button><button data-days="30">1M</button><button data-days="0">ALL</button></div>
+    </header>
+    <section class="panel"><div id="chart"></div></section>
+    <section class="panel"><h2>What moves the price</h2><div class="effects" id="effects"></div></section>
+    <div class="boards">
+      <section class="panel"><h2>Richest (estimated value)</h2><table><thead><tr><th>#</th><th>Viewer</th><th class="num">Stocks</th><th class="num">Value</th></tr></thead><tbody id="board-value"></tbody></table></section>
+      <section class="panel"><h2>Most stocks</h2><table><thead><tr><th>#</th><th>Viewer</th><th class="num">Stocks</th><th class="num">Value</th></tr></thead><tbody id="board-shares"></tbody></table></section>
+    </div>
+    <section class="panel"><h2>Look up a viewer</h2><div class="lookup"><input id="who" placeholder="Twitch name" maxlength="40"><button id="find" type="button">Show</button></div><div id="who-out" class="note"></div></section>
+    <section class="panel"><h2>Latest trades</h2><div id="trades"></div></section>
+    <p class="note">Play money, just for fun: nothing here is real money. Viewers claim a stock each stream with channel points and trade with chat commands on Twitch. <span id="updated"></span></p>
+  </div>
+</main>
+<script src="stocks.js"></script>
+</body>
+</html>
