@@ -13,10 +13,9 @@
   <div class="full">
     <header>
       <div><div class="name" id="name">Dereklander Stock</div><div class="price" id="price">—</div><div class="change" id="change">—</div><div class="sub" id="sub">Loading…</div></div>
-      <div class="ranges" role="group" aria-label="Graph range"><button data-days="1">1D</button><button data-days="7">1W</button><button data-days="30">1M</button><button data-days="0">ALL</button></div>
+      <div class="ranges" role="group" aria-label="Graph range"><button type="button" data-days="1">1D</button><button type="button" data-days="7">1W</button><button type="button" data-days="14">2W</button><button type="button" data-days="30">1M</button><button type="button" data-days="91">3M</button><button type="button" data-days="182">6M</button><button type="button" data-days="365">1Y</button><button type="button" data-days="1095">3Y</button><button type="button" data-days="0">All</button></div>
     </header>
-    <section class="panel"><div id="chart"></div></section>
-    <section class="panel"><h2>What moves the price</h2><div class="effects" id="effects"></div></section>
+    <section class="panel"><div id="chart"></div><div id="range-note" class="note" hidden></div></section>
     <div class="boards">
       <section class="panel"><h2>Richest (estimated value)</h2><table><thead><tr><th>#</th><th>Viewer</th><th class="num">Stocks</th><th class="num">Value</th></tr></thead><tbody id="board-value"></tbody></table></section>
       <section class="panel"><h2>Most stocks</h2><table><thead><tr><th>#</th><th>Viewer</th><th class="num">Stocks</th><th class="num">Value</th></tr></thead><tbody id="board-shares"></tbody></table></section>

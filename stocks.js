@@ -9,14 +9,16 @@ const ticker = params.get('view') === 'ticker';
 const local = ['127.0.0.1', 'localhost', '[::1]'].includes(location.hostname);
 document.body.classList.toggle('ticker', ticker);
 const $ = (id) => document.getElementById(id);
+const RANGES = [1, 7, 14, 30, 91, 182, 365, 1095, 0];   // 1D 1W 2W 1M 3M 6M 1Y 3Y All (0 = everything)
 let days = 1;
 try { days = Number(localStorage.getItem('stocks.days') || 1); } catch { /* storage blocked (some OBS / private windows): stay on 1D */ }
-if (!Number.isFinite(days) || ![0, 1, 7, 30].includes(days)) days = 1;
+if (!Number.isFinite(days) || !RANGES.includes(days)) days = 1;
 let market = null;
 let summary = null;
 const money = (value) => `${(Number(value) || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${summary?.currency || ''}`.trim();
 const pct = (value) => { const n = Number(value) || 0; return `${n > 0.0049 ? '+' : n < -0.0049 ? '−' : '±'}${Math.abs(n).toFixed(1)}%`; };
 const when = (t) => new Date(t * 1000).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+const whenDay = (t) => new Date(t * 1000).toLocaleDateString([], { year: 'numeric', month: 'short', day: 'numeric' });
 const ago = (t) => {
   const minutes = Math.max(0, Math.round((Date.now() / 1000 - t) / 60));
   if (minutes < 1) return 'just now';
@@ -69,8 +71,9 @@ function chart(points, marks, width, height, small) {
       svg.append(el('line', { x1: pad.l, x2: width - pad.r, y1: y(v), y2: y(v), class: 'grid' }));
       svg.append(el('text', { x: pad.l - 8, y: y(v) + 4, 'text-anchor': 'end', class: 'axis' }, v.toFixed(2)));
     }
-    svg.append(el('text', { x: pad.l, y: height - 8, class: 'axis' }, when(t0)));
-    svg.append(el('text', { x: width - pad.r, y: height - 8, 'text-anchor': 'end', class: 'axis' }, when(t1)));
+    const label = t1 - t0 > 60 * 86400 ? whenDay : when;   // long graphs show the year instead of the time
+    svg.append(el('text', { x: pad.l, y: height - 8, class: 'axis' }, label(t0)));
+    svg.append(el('text', { x: width - pad.r, y: height - 8, 'text-anchor': 'end', class: 'axis' }, label(t1)));
   }
   svg.append(el('polygon', { points: `${pad.l},${height - pad.b} ${line} ${x(t1).toFixed(1)},${height - pad.b}`, fill: color, opacity: 0.14 }));
   svg.append(el('polyline', { points: line, fill: 'none', stroke: color, 'stroke-width': small ? 3 : 2.5, 'stroke-linejoin': 'round' }));
@@ -94,13 +97,19 @@ function boardRows(target, entries) {
   }) : [(() => { const tr = document.createElement('tr'); const td = document.createElement('td'); td.colSpan = 4; td.textContent = 'Nobody yet.'; tr.append(td); return tr; })()]));
 }
 function historyFor(rangeDays) {
-  // "month" has every point of the last 31 days; "all" is the whole history thinned out.
-  const part = rangeDays && rangeDays <= 30 ? market.history.month : market.history.all;
+  // "month" has every point of the last 31 days; "all" is the whole history (every 6 hours, older than a year: daily).
+  // Longer ranges use both: "all" for the older part, "month" for the end, so a new market has a detailed graph too.
+  const month = market.history.month, recent = month.points || [];
+  const older = (market.history.all.points || []).filter((p) => !recent.length || p[0] < recent[0][0]);
+  const every = [...older, ...recent];
   const since = rangeDays ? market.generated_at - rangeDays * 86400 : 0;
-  const points = (part.points || []).filter((p) => p[0] >= since);
-  if (part.now) points.push(part.now);
+  const points = every.filter((p) => p[0] >= since);
+  // The price didn't change before the first point in this range: start the line at the edge with the price it had then.
+  const earlier = every.filter((p) => p[0] < since);
+  if (earlier.length) points.unshift([since, earlier[earlier.length - 1][1]]);
+  if (month.now) points.push(month.now);
   const marks = (market.history.all.marks || []).filter((m) => m.at >= since);
-  return { points, marks };
+  return { points, marks, short: rangeDays > 0 && !earlier.length && points.length > 1 };
 }
 function render() {
   summary = market.summary;
@@ -124,13 +133,8 @@ function render() {
   $('sub').textContent = `${summary.live ? 'Live now · ' : ''}Market ${summary.market_open ? 'open' : `closed: ${summary.market_why}`} · ${summary.holders} holder(s) · ${summary.shares_out} ${summary.ticker} owned · fee ${summary.fee_pct}%` + (summary.started_at ? ` · ${runningFor(summary.started_at)}` : '');
   const range = historyFor(days);
   $('chart').replaceChildren(chart(range.points, range.marks, 1000, 280, false));
-  $('effects').replaceChildren(...(summary.effects.length ? summary.effects.map((effect) => {
-    const span = document.createElement('span');
-    span.textContent = `${effect.label} `;
-    const b = document.createElement('b'); b.textContent = pct(effect.pct); b.className = effect.pct >= 0 ? 'up' : 'down';
-    span.append(b);
-    return span;
-  }) : [Object.assign(document.createElement('span'), { textContent: 'Nothing right now: the price is the base price.' })]));
+  $('range-note').hidden = !range.short;
+  $('range-note').textContent = range.short ? `The market started ${whenDay(range.points[0][0])}, so this shows everything so far.` : '';
   boardRows($('board-value'), market.boards.value || []);
   boardRows($('board-shares'), market.boards.shares || []);
   const words = { buy: 'bought', sell: 'sold', claim: 'claimed' };
