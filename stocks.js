@@ -24,6 +24,16 @@ const ago = (t) => {
   const hours = Math.round(minutes / 60);
   return hours < 48 ? `${hours} h ago` : when(t);
 };
+// "Running 1 year, 2 months, 3 days" since the market started (counted in calendar days, months and years).
+function runningFor(startSeconds) {
+  const start = new Date(startSeconds * 1000), now = new Date();
+  let years = now.getFullYear() - start.getFullYear(), months = now.getMonth() - start.getMonth(), days = now.getDate() - start.getDate();
+  if (days < 0) { months -= 1; days += new Date(now.getFullYear(), now.getMonth(), 0).getDate(); }
+  if (months < 0) { years -= 1; months += 12; }
+  if (years < 0) return 'Running since today';
+  const parts = [[years, 'year'], [months, 'month'], [days, 'day']].filter(([n]) => n > 0).map(([n, word]) => `${n} ${word}${n === 1 ? '' : 's'}`);
+  return parts.length ? `Running ${parts.join(', ')}` : 'Running since today';
+}
 async function load() {
   // The time in the address makes every check fetch the newest file (browsers and GitHub Pages cache files).
   const response = await fetch(`${DATA_URL}?t=${Date.now()}`, { cache: 'no-store' });
@@ -111,7 +121,7 @@ function render() {
   $('price').textContent = money(summary.price);
   $('change').textContent = `${arrow} ${pct(change)} today` + (summary.change_stream_pct != null ? ` · ${pct(summary.change_stream_pct)} this stream` : '');
   $('change').className = `change ${cls}`;
-  $('sub').textContent = `${summary.live ? 'Live now · ' : ''}Market ${summary.market_open ? 'open' : `closed: ${summary.market_why}`} · ${summary.holders} holder(s) · ${summary.shares_out} ${summary.ticker} owned · fee ${summary.fee_pct}% · season ${summary.season}`;
+  $('sub').textContent = `${summary.live ? 'Live now · ' : ''}Market ${summary.market_open ? 'open' : `closed: ${summary.market_why}`} · ${summary.holders} holder(s) · ${summary.shares_out} ${summary.ticker} owned · fee ${summary.fee_pct}%` + (summary.started_at ? ` · ${runningFor(summary.started_at)}` : '');
   const range = historyFor(days);
   $('chart').replaceChildren(chart(range.points, range.marks, 1000, 280, false));
   $('effects').replaceChildren(...(summary.effects.length ? summary.effects.map((effect) => {
