@@ -134,7 +134,7 @@ function render() {
   const range = historyFor(days);
   $('chart').replaceChildren(chart(range.points, range.marks, 1000, 280, false));
   $('range-note').hidden = !range.short;
-  $('range-note').textContent = range.short ? `The market started ${whenDay(range.points[0][0])}, so this shows everything so far.` : '';
+  $('range-note').textContent = range.short ? `The graph starts ${whenDay(range.points[0][0])}, so this shows everything so far.` : '';
   boardRows($('board-value'), market.boards.value || []);
   boardRows($('board-shares'), market.boards.shares || []);
   const words = { buy: 'bought', sell: 'sold', claim: 'claimed' };
