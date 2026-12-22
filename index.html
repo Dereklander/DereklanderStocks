@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="description" content="Dereklander Stock: the play-money stock of the stream. Price graph, leaderboards and latest trades.">
 <title>Dereklander Stock</title>
+<link rel="icon" type="image/png" href="dereklander.png">
 <link rel="stylesheet" href="stocks.css">
 </head>
 <body>
@@ -12,7 +13,7 @@
   <div class="tick" aria-live="polite"><span class="tname" id="t-name">DRKL</span><span id="t-price">—</span><span id="t-change">—</span><span id="t-spark"></span><span class="tops" id="t-tops"></span></div>
   <div class="full">
     <header>
-      <div><div class="name" id="name">Dereklander Stock</div><div class="price" id="price">—</div><div class="change" id="change">—</div><div class="sub" id="sub">Loading…</div></div>
+      <div class="title"><img class="logo" src="dereklander.png" width="84" height="84" alt=""><div><div class="name" id="name">Dereklander Stock</div><div class="price" id="price">—</div><div class="change" id="change">—</div><div class="sub" id="sub">Loading…</div></div></div>
       <div class="ranges" role="group" aria-label="Graph range"><button type="button" data-days="1">1D</button><button type="button" data-days="7">1W</button><button type="button" data-days="14">2W</button><button type="button" data-days="30">1M</button><button type="button" data-days="91">3M</button><button type="button" data-days="182">6M</button><button type="button" data-days="365">1Y</button><button type="button" data-days="1095">3Y</button><button type="button" data-days="0">All</button></div>
     </header>
     <section class="panel"><div id="chart"></div><div id="range-note" class="note" hidden></div></section>

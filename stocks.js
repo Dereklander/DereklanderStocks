@@ -113,11 +113,14 @@ function el(tag, attrs = {}, text = '') {
 }
 function chart(points, marks, width, height, small) {
   const svg = el('svg', { viewBox: `0 0 ${width} ${height}`, preserveAspectRatio: 'none', role: 'img', 'aria-label': 'Price graph' });
-  if (points.length < 2) {
+  if (!points.length) {
     if (!small) svg.append(el('text', { x: 20, y: height / 2, class: 'axis' }, 'Not enough price history yet.'));
     return svg;
   }
   const pad = small ? { l: 2, r: 2, t: 4, b: 4 } : { l: 64, r: 12, t: 12, b: 28 };
+  // r193: only one moment so far (right after a chart reset): a flat line at that price over the whole width.
+  const single = points[points.length - 1][0] - points[0][0] < 1;
+  if (single) { const [at, price] = points[points.length - 1]; points = [[at - 60, price], [at, price]]; }
   const times = points.map((p) => p[0]), prices = points.map((p) => p[1]);
   const t0 = Math.min(...times), t1 = Math.max(...times);
   let low = Math.min(...prices), high = Math.max(...prices);
@@ -132,7 +135,7 @@ function chart(points, marks, width, height, small) {
       svg.append(el('text', { x: pad.l - 8, y: y(v) + 4, 'text-anchor': 'end', class: 'axis' }, v.toFixed(2)));
     }
     const label = t1 - t0 > 60 * 86400 ? whenDay : when;   // long graphs show the year instead of the time
-    svg.append(el('text', { x: pad.l, y: height - 8, class: 'axis' }, label(t0)));
+    if (!single) svg.append(el('text', { x: pad.l, y: height - 8, class: 'axis' }, label(t0)));
     svg.append(el('text', { x: width - pad.r, y: height - 8, 'text-anchor': 'end', class: 'axis' }, label(t1)));
   }
   svg.append(el('polygon', { points: `${pad.l},${height - pad.b} ${line} ${x(t1).toFixed(1)},${height - pad.b}`, fill: color, opacity: 0.14 }));
@@ -161,13 +164,17 @@ function historyFor(rangeDays) {
   // Longer ranges use both: "all" for the older part, "month" for the end, so a new market has a detailed graph too.
   const month = market.history.month, recent = month.points || [];
   const older = (market.history.all.points || []).filter((p) => !recent.length || p[0] < recent[0][0]);
-  const every = [...older, ...recent];
+  // r193: always in time order. The times of the points are rounded to 0.1 s, so right after a chart reset "now" could be
+  // just BEFORE the only point: the line went back in time and the filled area folded into an hourglass.
+  const inOrder = (list) => list.filter((p) => Number.isFinite(p?.[0]) && Number.isFinite(p?.[1])).sort((a, b) => a[0] - b[0]);
+  const every = inOrder([...older, ...recent]);
   const since = rangeDays ? market.generated_at - rangeDays * 86400 : 0;
   const points = every.filter((p) => p[0] >= since);
   // The price didn't change before the first point in this range: start the line at the edge with the price it had then.
   const earlier = every.filter((p) => p[0] < since);
   if (earlier.length) points.unshift([since, earlier[earlier.length - 1][1]]);
-  if (month.now) points.push(month.now);
+  const last = points[points.length - 1];
+  if (month.now) points.push(last && month.now[0] < last[0] ? [last[0], month.now[1]] : month.now);
   const marks = (market.history.all.marks || []).filter((m) => m.at >= since);
   return { points, marks, short: rangeDays > 0 && !earlier.length && points.length > 1 };
 }
