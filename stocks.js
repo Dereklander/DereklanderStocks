@@ -2,7 +2,9 @@
 // Static on purpose, so this folder can go on GitHub Pages as it is: everything comes from ONE file next to this
 // page, data/market.json. SplitStream writes that file into its stocks-website/data/ folder (upload it to update the
 // website), and on your own PC (http://127.0.0.1:8765/stocks/) it serves the same file live, so the OBS ticker is
-// always current. Buying and selling here is a later addition: this page only shows the market.
+// always current. r191: with "Update the website by itself" on in card 24, SplitStream uploads the data to its own
+// branch (market-data) of this website's repository, and the page on the web reads that, so nothing has to be pushed by
+// hand and no page rebuild is waited for; data/market.json is then only the starting point and the fallback. Buying and selling here is a later addition: this page only shows the market.
 const DATA_URL = 'data/market.json';
 const params = new URLSearchParams(location.search);
 const ticker = params.get('view') === 'ticker';
@@ -20,7 +22,7 @@ const pct = (value) => { const n = Number(value) || 0; return `${n > 0.0049 ? '+
 const when = (t) => new Date(t * 1000).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 const whenDay = (t) => new Date(t * 1000).toLocaleDateString([], { year: 'numeric', month: 'short', day: 'numeric' });
 const ago = (t) => {
-  const minutes = Math.max(0, Math.round((Date.now() / 1000 - t) / 60));
+  const minutes = Math.max(0, Math.round((nowSeconds() - t) / 60));
   if (minutes < 1) return 'just now';
   if (minutes < 60) return `${minutes} min ago`;
   const hours = Math.round(minutes / 60);
@@ -29,20 +31,78 @@ const ago = (t) => {
 // "Running 1 year, 2 months, 3 days" since the market started (counted in calendar days, months and years).
 function runningFor(startSeconds) {
   const start = new Date(startSeconds * 1000), now = new Date();
-  let years = now.getFullYear() - start.getFullYear(), months = now.getMonth() - start.getMonth(), days = now.getDate() - start.getDate();
-  if (days < 0) { months -= 1; days += new Date(now.getFullYear(), now.getMonth(), 0).getDate(); }
-  if (months < 0) { years -= 1; months += 12; }
-  if (years < 0) return 'Running since today';
+  // r192: whole months first (Jan 31 + 1 month = the last day of February), then the days that are left.
+  const day = (d) => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86400000;
+  const plus = (m) => { const last = new Date(start.getFullYear(), start.getMonth() + m + 1, 0); return new Date(last.getFullYear(), last.getMonth(), Math.min(start.getDate(), last.getDate())); };
+  let all = (now.getFullYear() - start.getFullYear()) * 12 + now.getMonth() - start.getMonth();
+  if (day(plus(all)) > day(now)) all -= 1;
+  if (!(all >= 0)) return 'Running since today';
+  const years = Math.floor(all / 12), months = all % 12, days = day(now) - day(plus(all));
   const parts = [[years, 'year'], [months, 'month'], [days, 'day']].filter(([n]) => n > 0).map(([n, word]) => `${n} ${word}${n === 1 ? '' : 's'}`);
   return parts.length ? `Running ${parts.join(', ')}` : 'Running since today';
 }
+const usable = (data) => !!data && typeof data === 'object' && Number.isFinite(data.generated_at) && Number.isFinite(data.summary?.price)
+  && Array.isArray(data.history?.all?.points) && Array.isArray(data.history?.month?.points) && Array.isArray(data.boards?.value) && Array.isArray(data.boards?.shares);
+// r192: the time now, also when this PC's clock is wrong (the website's own answers carry the right time).
+let clockOff = 0;
+const nowSeconds = () => Date.now() / 1000 + clockOff;
+// SplitStream uploads at least every 5 minutes while live and every hour otherwise: much older = it isn't running.
+const age = () => nowSeconds() - market.generated_at;
+const isOld = () => age() > (market.summary.live ? 900 : 4500) + 2 * (Number(market.update_every) || 0);
+// Every request gives up after 20 s, so a hanging one can't stop the updates.
+const get = (url, options = {}) => fetch(url, { cache: 'no-store', ...options, ...(typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? { signal: AbortSignal.timeout(20000) } : {}) });
+// --- r191: the newest data, straight from the market-data branch ---
+// GitHub's API always has the newest upload but allows 60 requests an hour per viewer, so the page asks every 60 s and
+// slows down when little is left. raw.githubusercontent.com has no such limit but can be 5 minutes behind: the fallback.
+const LIVE_EVERY = 60;
+let apiNext = 0, liveMissingUntil = 0, nextCheck = 0, pagesNext = 0, busySince = 0;   // seconds
+let marketFrom = '';   // where `market` came from: 'api', 'raw' or 'pages'
+const clean = (text, pattern) => (typeof text === 'string' && pattern.test(text) && !text.includes('..') ? text : '');
+function liveSource() {
+  if (local) return null;
+  const given = market?.live;
+  const repo = clean(given?.repo, /^[\w-]+\/[\w.-]+$/), branch = clean(given?.branch, /^[\w./-]+$/), path = clean(given?.path, /^[\w./-]+$/);
+  if (repo && branch && path) return { repo, branch, path };
+  const host = location.hostname.match(/^([a-z0-9-]+)\.github\.io$/i);
+  if (!host) return null;
+  const folder = clean(location.pathname.split('/')[1] || '', /^[\w.-]+$/);
+  return { repo: `${host[1]}/${folder && !/\.html?$/i.test(folder) ? folder : location.hostname}`, branch: 'market-data', path: 'market.json' };
+}
+async function loadLive(source) {
+  const now = Date.now() / 1000;
+  if (now >= apiNext) {
+    try {
+      const response = await get(`https://api.github.com/repos/${source.repo}/contents/${source.path}?ref=${encodeURIComponent(source.branch)}`,
+        { headers: { Accept: 'application/vnd.github.raw+json' } });
+      const left = Number(response.headers.get('x-ratelimit-remaining') ?? 60), reset = (Number(response.headers.get('x-ratelimit-reset')) || now + clockOff + 600) - clockOff;
+      apiNext = now + (left > 0 ? Math.min(600, Math.max(LIVE_EVERY - 2, (reset - now) / left)) : Math.min(3600, Math.max(60, reset - now)));
+      if (response.ok) { const data = await response.json(); if (usable(data)) return { data, from: 'api' }; }
+      if (response.status === 404) { liveMissingUntil = now + (marketFrom === 'api' ? 60 : 300); return null; }   // not turned on (yet): look again in 5 minutes
+      if (response.status === 403 || response.status === 429) apiNext = Math.max(apiNext, now + 300);
+    } catch { apiNext = now + LIVE_EVERY - 2; }
+  }
+  const response = await get(`https://raw.githubusercontent.com/${source.repo}/${source.branch}/${source.path}`);
+  if (!response.ok) return null;
+  const data = await response.json();
+  return usable(data) ? { data, from: 'raw' } : null;
+}
+function take(found) {
+  // Never back to older prices: the copies can be behind. But GitHub's API gives the branch as it is now, so after an
+  // answer from there the next one always counts, and a time in the future (SplitStream's PC had a wrong clock) never
+  // blocks what comes after it.
+  if (!found) return;
+  if (local || !market || found.data.generated_at >= market.generated_at || (found.from === 'api' && marketFrom === 'api')
+      || market.generated_at > nowSeconds() + 600) { market = found.data; marketFrom = found.from; }
+}
 async function load() {
   // The time in the address makes every check fetch the newest file (browsers and GitHub Pages cache files).
-  const response = await fetch(`${DATA_URL}?t=${Date.now()}`, { cache: 'no-store' });
+  const response = await get(`${DATA_URL}?t=${Date.now()}`);
+  const real = Date.parse(response.headers.get('date') || '') / 1000;   // a cached answer can be 10 minutes behind: small differences don't count
+  if (Number.isFinite(real)) clockOff = Math.abs(real - Date.now() / 1000) > 900 ? real - Date.now() / 1000 : 0;
   if (!response.ok) throw new Error(`${DATA_URL}: ${response.status}`);
   const data = await response.json();
-  if (!data || typeof data !== 'object' || !data.summary || !data.history) throw new Error(`${DATA_URL} is not a market file`);
-  return data;
+  if (!usable(data)) throw new Error(`${DATA_URL} is not a market file`);
+  return { data, from: 'pages' };
 }
 const SVG = 'http://www.w3.org/2000/svg';
 function el(tag, attrs = {}, text = '') {
@@ -128,9 +188,12 @@ function render() {
   }
   $('name').textContent = `${summary.name} (${summary.ticker})`;
   $('price').textContent = money(summary.price);
-  $('change').textContent = `${arrow} ${pct(change)} today` + (summary.change_stream_pct != null ? ` · ${pct(summary.change_stream_pct)} this stream` : '');
+  // r192: SplitStream was closed (also in the middle of a stream): don't call old prices "live" or "today".
+  const old = isOld(), made = new Date(market.generated_at * 1000);
+  const today = !old || made.toDateString() === new Date(nowSeconds() * 1000).toDateString();
+  $('change').textContent = `${arrow} ${pct(change)} ${today ? 'today' : `on ${made.toLocaleDateString([], { month: 'short', day: 'numeric' })}`}` + (summary.change_stream_pct != null && !old ? ` · ${pct(summary.change_stream_pct)} this stream` : '');
   $('change').className = `change ${cls}`;
-  $('sub').textContent = `${summary.live ? 'Live now · ' : ''}Market ${summary.market_open ? 'open' : `closed: ${summary.market_why}`} · ${summary.holders} holder(s) · ${summary.shares_out} ${summary.ticker} owned · fee ${summary.fee_pct}%` + (summary.started_at ? ` · ${runningFor(summary.started_at)}` : '');
+  $('sub').textContent = `${summary.live && !old ? 'Live now · ' : ''}Market ${!summary.market_open ? `closed: ${summary.market_why}` : old ? 'closed: no news from the stream' : 'open'} · ${summary.holders} holder(s) · ${summary.shares_out} ${summary.ticker} owned · fee ${summary.fee_pct}%` + (summary.started_at ? ` · ${runningFor(summary.started_at)}` : '');
   const range = historyFor(days);
   $('chart').replaceChildren(chart(range.points, range.marks, 1000, 280, false));
   $('range-note').hidden = !range.short;
@@ -146,16 +209,42 @@ function render() {
     line.append(w, text);
     return line;
   }) : [Object.assign(document.createElement('div'), { textContent: 'No trades yet.' })]));
-  const old = Date.now() / 1000 - market.generated_at > 15 * 60;
-  $('updated').textContent = `Updated ${ago(market.generated_at)}.` + (old ? ' The stream may be offline; prices update when it is back.' : '');
-  $('updated').className = old ? 'stale' : '';
+  const quiet = age() > 15 * 60;
+  $('updated').textContent = `Updated ${ago(market.generated_at)}.` + (quiet ? ' The stream may be offline; prices update when it is back.' : '');
+  $('updated').className = quiet ? 'stale' : '';
 }
 async function refresh() {
+  const started = Date.now() / 1000;
+  if (!local && started < nextCheck && nextCheck - started < 3700) return;   // on the web: when GitHub may be asked again
+  if (busySince && started >= busySince && started - busySince < 45) return;   // r192: one at a time, or a slow old answer could replace a newer one
+  busySince = started;
+  nextCheck = started + (market ? 60 : 15);
   try {
-    market = await load();
+    if (!market || !liveSource() || Date.now() / 1000 < liveMissingUntil) {
+      const first = !market;
+      pagesNext = started + 300;
+      try { take(await load()); } catch (error) { if (!liveSource()) throw error; }
+      if (first && market) render();   // something to look at while the newest data loads
+    }
+    const source = liveSource();
+    if (source && Date.now() / 1000 >= liveMissingUntil) {
+      let data = null;
+      try { data = await loadLive(source); } catch { /* offline or blocked: the uploaded file below */ }
+      if (data) take(data); else take(await load());
+      if (data && age() > 900 && started >= pagesNext) {   // r192: the upload was turned off and the file is pushed by hand again
+        pagesNext = started + 300;
+        try { take(await load()); } catch { /* no such file: the branch is all there is */ }
+      }
+      const wait = apiNext - Date.now() / 1000;
+      if (wait <= 120) nextCheck = apiNext;   // a longer wait: raw.githubusercontent.com every minute meanwhile
+    }
+    if (!market) throw new Error('no data yet');
     render();
   } catch (error) {
+    if (market) { try { render(); } catch { /* the message below says it */ } }   // "Updated 5 min ago" keeps counting
     if (!ticker) $('sub').textContent = market ? `Couldn't get the newest prices (${error.message}). Trying again…` : `No market data yet (${error.message}). Trying again…`;
+  } finally {
+    busySince = 0;
   }
 }
 document.querySelectorAll('[data-days]').forEach((button) => {
@@ -176,5 +265,7 @@ $('find').addEventListener('click', () => {
 });
 $('who').addEventListener('keydown', (event) => { if (event.key === 'Enter') $('find').click(); });
 refresh();
-// On this PC the file is live: check often (the OBS ticker every 5 s). On the website it changes when you upload it.
-setInterval(() => { if (!document.hidden) refresh(); }, local ? (ticker ? 5000 : 10000) : 60000);
+// On this PC the file is live: check often (the OBS ticker every 5 s). On the website: refresh() waits until it is time.
+setInterval(() => { if (!document.hidden) refresh(); }, local ? (ticker ? 5000 : 10000) : 5000);
+// r191: coming back to the tab shows the newest prices straight away (loadLive keeps within GitHub's limit).
+document.addEventListener('visibilitychange', () => { if (document.hidden) return; if (market) render(); refresh(); });
