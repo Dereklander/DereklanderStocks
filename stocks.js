@@ -30,7 +30,7 @@ const ago = (t) => {
 };
 // "Running 1 year, 2 months, 3 days" since the market started (counted in calendar days, months and years).
 function runningFor(startSeconds) {
-  const start = new Date(startSeconds * 1000), now = new Date();
+  const start = new Date(startSeconds * 1000), now = new Date(nowSeconds() * 1000);
   // r192: whole months first (Jan 31 + 1 month = the last day of February), then the days that are left.
   const day = (d) => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86400000;
   const plus = (m) => { const last = new Date(start.getFullYear(), start.getMonth() + m + 1, 0); return new Date(last.getFullYear(), last.getMonth(), Math.min(start.getDate(), last.getDate())); };
@@ -134,7 +134,9 @@ function chart(points, marks, width, height, small) {
       svg.append(el('line', { x1: pad.l, x2: width - pad.r, y1: y(v), y2: y(v), class: 'grid' }));
       svg.append(el('text', { x: pad.l - 8, y: y(v) + 4, 'text-anchor': 'end', class: 'axis' }, v.toFixed(2)));
     }
-    const label = t1 - t0 > 60 * 86400 ? whenDay : when;   // long graphs show the year instead of the time
+    // long graphs show the year instead of the time; on the smallest phones there is only room for one of the two (r195)
+    const label = t1 - t0 > 60 * 86400 ? whenDay : width >= 300 ? when
+      : (t) => new Date(t * 1000).toLocaleString([], t1 - t0 > 2 * 86400 ? { month: 'short', day: 'numeric' } : { hour: 'numeric', minute: '2-digit' });
     if (!single) svg.append(el('text', { x: pad.l, y: height - 8, class: 'axis' }, label(t0)));
     svg.append(el('text', { x: width - pad.r, y: height - 8, 'text-anchor': 'end', class: 'axis' }, label(t1)));
   }
@@ -178,6 +180,7 @@ function historyFor(rangeDays) {
   const marks = (market.history.all.marks || []).filter((m) => m.at >= since);
   return { points, marks, short: rangeDays > 0 && !earlier.length && points.length > 1 };
 }
+let chartWidth = 0;
 function render() {
   summary = market.summary;
   const change = Number(summary.change_today_pct) || 0;
@@ -202,7 +205,9 @@ function render() {
   $('change').className = `change ${cls}`;
   $('sub').textContent = `${summary.live && !old ? 'Live now · ' : ''}Market ${!summary.market_open ? `closed: ${summary.market_why}` : old ? 'closed: no news from the stream' : 'open'} · ${summary.holders} holder(s) · ${summary.shares_out} ${summary.ticker} owned · fee ${summary.fee_pct}%` + (summary.started_at ? ` · ${runningFor(summary.started_at)}` : '');
   const range = historyFor(days);
-  $('chart').replaceChildren(chart(range.points, range.marks, 1000, 280, false));
+  // r195: drawn as wide as it is shown. It was always 1000 wide and then squeezed: unreadable numbers on a phone.
+  chartWidth = Math.max(240, $('chart').clientWidth || 1000);
+  $('chart').replaceChildren(chart(range.points, range.marks, chartWidth, 280, false));
   $('range-note').hidden = !range.short;
   $('range-note').textContent = range.short ? `The graph starts ${whenDay(range.points[0][0])}, so this shows everything so far.` : '';
   boardRows($('board-value'), market.boards.value || []);
@@ -271,6 +276,7 @@ $('find').addEventListener('click', () => {
   $('who-out').textContent = `${p.name}: ${p.shares} ${summary?.ticker || ''} + ${money(p.cash)} cash = ${money(p.value)} (#${p.value_rank} by value${p.shares_rank ? `, #${p.shares_rank} by stocks` : ''}) · claimed ${p.claimed}, bought ${p.bought}, sold ${p.sold}.`;
 });
 $('who').addEventListener('keydown', (event) => { if (event.key === 'Enter') $('find').click(); });
+window.addEventListener('resize', () => { if (market && !ticker && Math.abs($('chart').clientWidth - chartWidth) > 1) render(); });
 refresh();
 // On this PC the file is live: check often (the OBS ticker every 5 s). On the website: refresh() waits until it is time.
 setInterval(() => { if (!document.hidden) refresh(); }, local ? (ticker ? 5000 : 10000) : 5000);
