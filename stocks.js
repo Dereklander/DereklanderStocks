@@ -111,7 +111,7 @@ function el(tag, attrs = {}, text = '') {
   if (text) node.textContent = text;
   return node;
 }
-function chart(points, marks, width, height, small) {
+function chart(points, width, height, small) {
   const svg = el('svg', { viewBox: `0 0 ${width} ${height}`, preserveAspectRatio: 'none', role: 'img', 'aria-label': 'Price graph' });
   if (!points.length) {
     if (!small) svg.append(el('text', { x: 20, y: height / 2, class: 'axis' }, 'Not enough price history yet.'));
@@ -142,14 +142,6 @@ function chart(points, marks, width, height, small) {
   }
   svg.append(el('polygon', { points: `${pad.l},${height - pad.b} ${line} ${x(t1).toFixed(1)},${height - pad.b}`, fill: color, opacity: 0.14 }));
   svg.append(el('polyline', { points: line, fill: 'none', stroke: color, 'stroke-width': small ? 3 : 2.5, 'stroke-linejoin': 'round' }));
-  if (!small) {
-    for (const mark of (marks || []).filter((m) => m.at >= t0 && m.at <= t1).slice(-80)) {
-      const near = points.reduce((best, p) => (Math.abs(p[0] - mark.at) < Math.abs(best[0] - mark.at) ? p : best), points[0]);
-      const dot = el('circle', { cx: x(mark.at), cy: y(near[1]), r: 4.5, fill: mark.change >= 0 ? '#2bd67b' : '#ff5468', stroke: '#0d1016', 'stroke-width': 1.5 });
-      dot.append(el('title', {}, `${when(mark.at)}: ${mark.text} (${pct(mark.change)})`));
-      svg.append(dot);
-    }
-  }
   return svg;
 }
 function boardRows(target, entries) {
@@ -177,8 +169,7 @@ function historyFor(rangeDays) {
   if (earlier.length) points.unshift([since, earlier[earlier.length - 1][1]]);
   const last = points[points.length - 1];
   if (month.now) points.push(last && month.now[0] < last[0] ? [last[0], month.now[1]] : month.now);
-  const marks = (market.history.all.marks || []).filter((m) => m.at >= since);
-  return { points, marks, short: rangeDays > 0 && !earlier.length && points.length > 1 };
+  return { points, short: rangeDays > 0 && !earlier.length && points.length > 1 };
 }
 let chartWidth = 0;
 function render() {
@@ -192,7 +183,7 @@ function render() {
     $('t-price').textContent = money(summary.price);
     $('t-change').textContent = `${arrow} ${pct(change)}`;
     $('t-change').className = cls;
-    $('t-spark').replaceChildren(chart(historyFor(1).points, [], 180, 44, true));
+    $('t-spark').replaceChildren(chart(historyFor(1).points, 180, 44, true));
     $('t-tops').textContent = (market.boards.value || []).slice(0, 3).map((row) => `${row.rank}. ${row.name} ${row.value_text}`).join('   ');
     return;
   }
@@ -207,7 +198,7 @@ function render() {
   const range = historyFor(days);
   // r195: drawn as wide as it is shown. It was always 1000 wide and then squeezed: unreadable numbers on a phone.
   chartWidth = Math.max(240, $('chart').clientWidth || 1000);
-  $('chart').replaceChildren(chart(range.points, range.marks, chartWidth, 280, false));
+  $('chart').replaceChildren(chart(range.points, chartWidth, 280, false));
   $('range-note').hidden = !range.short;
   $('range-note').textContent = range.short ? `The graph starts ${whenDay(range.points[0][0])}, so this shows everything so far.` : '';
   boardRows($('board-value'), market.boards.value || []);
