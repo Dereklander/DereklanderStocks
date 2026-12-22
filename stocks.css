@@ -4,7 +4,7 @@
 body{margin:0;background:var(--bg);color:var(--text);font:15px/1.45 "Inter","Segoe UI",Arial,sans-serif}
 main{max-width:1100px;margin:0 auto;padding:20px}
 header{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-end;gap:12px}
-.title{display:flex;align-items:flex-start;gap:14px;min-width:0}.logo{flex:0 0 auto;width:84px;height:84px;border-radius:14px;display:block}
+.title{flex:1 1 320px;display:flex;align-items:flex-start;gap:14px;min-width:0}.logo{flex:0 0 auto;width:84px;height:84px;border-radius:14px;display:block}
 .name{font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
 .price{font-size:46px;font-weight:800;line-height:1.05}
 .change{font-weight:800;font-size:18px}.up{color:var(--up)}.down{color:var(--down)}
